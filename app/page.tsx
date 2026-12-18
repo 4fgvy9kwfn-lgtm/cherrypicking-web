@@ -1,69 +1,630 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import { useState, useEffect, useMemo } from 'react';
+import { createClient } from '@supabase/supabase-js';
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
+
+interface Benefit {
+  id: number;
+  title: string;
+  provider: string;
+  category: string;
+  description: string;
+  min_age: number;
+  max_age: number;
+  max_income_bracket: number;
+  regions: string[];
+  target_statuses: string[];
+  support_types: string[];
+  annual_value: number;
+  tag: string;
+  apply_period: string;
+  official_url: string;
+  bookmark_count?: number;
+}
+
+interface BookmarkItem {
+  benefit_id: number;
+  is_applied: boolean;
+}
+
+interface UserProfile {
+  name: string;
+  birthYear: number;
+  region: string;
+  incomeBracket: number;
+  statuses: string[];
+  isDemo?: boolean;
+}
+
+const CATEGORIES = [
+  { label: '전체', value: '전체' },
+  { label: '정부·지자체 복지', value: '복지' },
+  { label: '기업·학생 제휴/할인', value: '기업제휴' },
+  { label: '생활·편의시설', value: '편의시설' },
+];
+const AGES = [
+  { label: '전체', value: '전체' },
+  { label: '19~24세 (대학생·초년생)', value: '19-24' },
+  { label: '25~29세 (취준·사회초년)', value: '25-29' },
+  { label: '30~39세 (청년·직장인)', value: '30-39' },
+];
+const INCOMES = [
+  { label: '전체', value: '전체' },
+  { label: '1~3분위 (저소득)', value: '1-3' },
+  { label: '4~6분위 (중위소득 이하)', value: '4-6' },
+  { label: '7~8분위', value: '7-8' },
+  { label: '소득무관', value: '99' },
+];
+const REGIONS = [
+  '전국', 
+  '서울', '경기', '인천',
+  '부산', '대구', '광주', '대전', '울산', '세종',
+  '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'
+];
+const STATUSES = ['대학생', '취준생', '직장인', '1인가구'];
+const SUPPORTS = ['현금·바우처', '무료구독·할인', '금융·대출', '공간·시설이용'];
+
+export default function CherryPickingApp() {
+  const [user, setUser] = useState<any>(null);
+  const [benefits, setBenefits] = useState<Benefit[]>([]);
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [onlyMatched, setOnlyMatched] = useState(false);
+
+  const [query, setQuery] = useState('');
+  const [cat, setCat] = useState('전체');
+  const [ageRange, setAgeRange] = useState('전체');
+  const [incomeRange, setIncomeRange] = useState('전체');
+  const [selRegions, setSelRegions] = useState<string[]>([]);
+  const [selStatuses, setSelStatuses] = useState<string[]>([]);
+  const [selSupports, setSelSupports] = useState<string[]>([]);
+
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authTab, setAuthTab] = useState<'signup' | 'login'>('signup');
+  const [basketOpen, setBasketOpen] = useState(false);
+  const [detail, setDetail] = useState<Benefit | null>(null);
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [nickname, setNickname] = useState('');
+  const [birthYear, setBirthYear] = useState(2002);
+  const [region, setRegion] = useState('서울');
+  const [income, setIncome] = useState(6);
+  const [statuses, setStatuses] = useState<string[]>(['대학생']);
+  const [visibleCount, setVisibleCount] = useState(24);
+  const [sortBy, setSortBy] = useState<'latest' | 'popular'>('latest');
+
+  useEffect(() => {
+    supabase.from('benefits').select('*').order('id').range(0, 4999).then(({ data }) => {
+      if (data) setBenefits(data);
+    });
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user) {
+        setUser(data.user);
+        loadUser(data.user.id, data.user.email ?? '');
+      }
+    });
+  }, []);
+
+  async function loadUser(uid: string, mail: string) {
+    const { data: p } = await supabase.from('profiles').select('*').eq('id', uid).single();
+    if (p) {
+      const loaded: UserProfile = {
+        name: p.nickname || mail.split('@')[0],
+        birthYear: p.birth_year,
+        region: p.region,
+        incomeBracket: p.income_bracket,
+        statuses: p.statuses ?? [],
+      };
+      setProfile(loaded);
+      setNickname(loaded.name);
+      setBirthYear(loaded.birthYear);
+      setRegion(loaded.region);
+      setIncome(loaded.incomeBracket);
+      setStatuses(loaded.statuses);
+    }
+    const { data: bm } = await supabase.from('bookmarks').select('benefit_id, is_applied').eq('user_id', uid);
+    if (bm) setBookmarks(bm);
+  }
+
+  function startDemo(type: 'student' | 'worker') {
+    const now = new Date().getFullYear();
+    setProfile(
+      type === 'student'
+        ? { name: '24세 서울 대학생 (체험)', birthYear: now - 24, region: '서울', incomeBracket: 6, statuses: ['대학생', '1인가구'], isDemo: true }
+        : { name: '28세 1인가구 직장인 (체험)', birthYear: now - 28, region: '경기', incomeBracket: 8, statuses: ['직장인', '1인가구'], isDemo: true }
+    );
+    setOnlyMatched(true);
+  }
+
+  async function handleSaveAccount(e: React.FormEvent) {
+    e.preventDefault();
+    let cur = user;
+    if (!cur) {
+      const { data, error } = await supabase.auth.signUp({ email, password });
+      if (error) return alert('가입 오류: ' + error.message);
+      cur = data.user;
+      setUser(cur);
+    }
+    if (cur) {
+      const name = nickname.trim() || (cur.email ? cur.email.split('@')[0] : '체리회원');
+      const { error } = await supabase.from('profiles').upsert({
+        id: cur.id, nickname: name, birth_year: birthYear, region, income_bracket: income, statuses,
+      });
+      if (error) return alert('저장 오류: ' + error.message);
+      setProfile({ name, birthYear, region, incomeBracket: income, statuses });
+      setOnlyMatched(true);
+      setAuthOpen(false);
+    }
+  }
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) return alert('로그인 오류: ' + error.message);
+    if (data.user) {
+      setUser(data.user);
+      await loadUser(data.user.id, data.user.email ?? '');
+      setOnlyMatched(true);
+      setAuthOpen(false);
+    }
+  }
+
+  function isEligible(item: Benefit, p: UserProfile | null) {
+    if (!p) return false;
+    const age = new Date().getFullYear() - p.birthYear;
+    return (
+      age >= item.min_age &&
+      age <= item.max_age &&
+      (item.max_income_bracket >= 99 || p.incomeBracket <= item.max_income_bracket) &&
+      (item.regions.includes('전국') || item.regions.includes(p.region)) &&
+      (item.target_statuses.length === 0 || item.target_statuses.some((s) => p.statuses.includes(s)))
+    );
+  }
+
+  async function toggleBookmark(e: React.MouseEvent, id: number) {
+    e.stopPropagation();
+    const target = benefits.find((b) => b.id === id);
+    const curCount = target?.bookmark_count ?? 0;
+    const exists = bookmarks.some((b) => b.benefit_id === id);
+
+    if (exists) {
+      if (user) await supabase.from('bookmarks').delete().match({ user_id: user.id, benefit_id: id });
+      setBookmarks((prev) => prev.filter((b) => b.benefit_id !== id));
+      const nextCount = Math.max(0, curCount - 1);
+      setBenefits((prev) => prev.map((b) => (b.id === id ? { ...b, bookmark_count: nextCount } : b)));
+      await supabase.from('benefits').update({ bookmark_count: nextCount }).eq('id', id);
+    } else {
+      if (user) await supabase.from('bookmarks').insert({ user_id: user.id, benefit_id: id, is_applied: false });
+      setBookmarks((prev) => [...prev, { benefit_id: id, is_applied: false }]);
+      const nextCount = curCount + 1;
+      setBenefits((prev) => prev.map((b) => (b.id === id ? { ...b, bookmark_count: nextCount } : b)));
+      await supabase.from('benefits').update({ bookmark_count: nextCount }).eq('id', id);
+    }
+  }
+
+  async function toggleApplied(id: number, cur: boolean) {
+    if (user) await supabase.from('bookmarks').update({ is_applied: !cur }).match({ user_id: user.id, benefit_id: id });
+    setBookmarks((prev) => prev.map((b) => (b.benefit_id === id ? { ...b, is_applied: !cur } : b)));
+  }
+
+  const toggleArr = (arr: string[], set: (v: string[]) => void, v: string) =>
+    set(arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+
+  function resetAll() {
+    setQuery(''); setCat('전체'); setAgeRange('전체'); setIncomeRange('전체');
+    setSelRegions([]); setSelStatuses([]); setSelSupports([]); setOnlyMatched(false);
+  }
+
+  // 1. 신청 기간 마감 여부를 판별하는 함수
+function isExpired(period?: string) {
+  if (!period || period.includes('상시') || period.includes('수시')) return false;
+
+  const matches = [...period.matchAll(/(\d{4})[-./]?(\d{2})[-./]?(\d{2})/g)];
+  if (matches.length === 0) return false;
+
+  const last = matches[matches.length - 1];
+  const endNum = Number(`${last[1]}${last[2]}${last[3]}`);
+
+  const now = new Date();
+  const todayNum =
+    now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+
+  return endNum < todayNum;
+}
+
+// 2. 한글-영어 동의어 묶음 사전
+const SYNONYM_GROUPS: string[][] = [
+  ['apple', '애플', '맥북', '아이패드'],
+  ['notion', '노션'],
+  ['adobe', '어도비', '포토샵', '프리미어'],
+  ['microsoft', '마이크로소프트', 'ms', '오피스', 'office'],
+  ['google', '구글', '제미나이', 'gemini'],
+  ['youtube', '유튜브'],
+  ['spotify', '스포티파이'],
+  ['chatgpt', '챗지피티', 'openai', '오픈에이아이'],
+  ['figma', '피그마'],
+  ['canva', '캔바'],
+  ['github', '깃허브'],
+];
+
+// 3. 기본 검색어와 한·영 동의어를 모두 검사하는 함수
+function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+
+  const text = targetText.toLowerCase();
+  if (text.includes(q)) return true;
+
+  if (q.length < 2) return false;
+
+  const relatedWords = SYNONYM_GROUPS
+    .filter((group) => group.some((word) => word.includes(q) || q.includes(word)))
+    .flat();
+
+  return relatedWords.some((word) => text.includes(word));
+}
+
+  const filtered = useMemo(() => {
+    const seen = new Set<string>(); // 이미 통과한 제목·URL 기록용
+
+    const list = benefits.filter((b) => {
+      if (isExpired(b.apply_period)) return false;
+
+      // 제목(공백 제거·소문자화) 또는 공식 URL이 이미 나왔으면 중복으로 제외
+      const normTitle = b.title.replace(/\s+/g, '').toLowerCase();
+      const normUrl = (b.official_url || '').split('?')[0].replace(/\/$/, '').toLowerCase();
+      if (seen.has(`t:${normTitle}`) || (normUrl && seen.has(`u:${normUrl}`))) {
+        return false;
+      }
+
+      if (onlyMatched && profile && !isEligible(b, profile)) return false;
+      const fullText = `${b.title} ${b.provider} ${b.description} ${b.tag}`;
+      if (!matchesSearchQuery(fullText, query)) return false;
+      if (cat !== '전체' && b.category !== cat) return false;
+      if (ageRange !== '전체') {
+        const [mn, mx] = ageRange.split('-').map(Number);
+        if (b.max_age < mn || b.min_age > mx) return false;
+      }
+      if (incomeRange !== '전체') {
+        if (incomeRange === '99' && b.max_income_bracket < 99) return false;
+        if (incomeRange !== '99') {
+          const maxB = Number(incomeRange.split('-')[1]);
+          if (b.max_income_bracket < 99 && b.max_income_bracket > maxB) return false;
+        }
+      }
+      if (
+  selRegions.length > 0 &&
+  !b.regions.includes('전국') &&
+  !b.regions.some((r) => selRegions.includes(r))
+) return false;
+      if (selStatuses.length > 0 && !b.target_statuses.some((s) => selStatuses.includes(s))) return false;
+      if (selSupports.length > 0 && !b.support_types.some((t) => selSupports.includes(t))) return false;
+
+      seen.add(`t:${normTitle}`);
+      if (normUrl) seen.add(`u:${normUrl}`);
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'popular') {
+        const diff = (b.bookmark_count ?? 0) - (a.bookmark_count ?? 0);
+        return diff !== 0 ? diff : b.id - a.id;
+      }
+      return b.id - a.id;
+    });
+  }, [benefits, onlyMatched, profile, query, cat, ageRange, incomeRange, selRegions, selStatuses, selSupports, sortBy]);
+
+  const matchedList = useMemo(() => (profile ? benefits.filter((b) => isEligible(b, profile)) : []), [benefits, profile]);
+  const matchedSum = matchedList.reduce((s, b) => s + (b.annual_value ?? 0), 0);
+  const basketList = bookmarks.map((bm) => {
+    const found = benefits.find((b) => b.id === bm.benefit_id);
+    return found ? { ...found, is_applied: bm.is_applied } : null;
+  }).filter(Boolean) as (Benefit & { is_applied: boolean })[];
+  const basketSum = basketList.reduce((s, b) => s + (b.annual_value ?? 0), 0);
+  const appliedCnt = basketList.filter((b) => b.is_applied).length;
+
+  const chips: { label: string; remove: () => void }[] = [];
+  if (cat !== '전체') chips.push({ label: CATEGORIES.find((c) => c.value === cat)?.label || cat, remove: () => setCat('전체') });
+  if (ageRange !== '전체') chips.push({ label: AGES.find((a) => a.value === ageRange)?.label || ageRange, remove: () => setAgeRange('전체') });
+  if (incomeRange !== '전체') chips.push({ label: INCOMES.find((i) => i.value === incomeRange)?.label || incomeRange, remove: () => setIncomeRange('전체') });
+  selRegions.forEach((r) => chips.push({ label: `지역: ${r}`, remove: () => setSelRegions((p) => p.filter((x) => x !== r)) }));
+  selStatuses.forEach((s) => chips.push({ label: `신분: ${s}`, remove: () => setSelStatuses((p) => p.filter((x) => x !== s)) }));
+  selSupports.forEach((t) => chips.push({ label: `형태: ${t}`, remove: () => setSelSupports((p) => p.filter((x) => x !== t)) }));
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1E1E24] pb-24">
+      <header className="sticky top-0 z-30 bg-[#FAF8F5]/90 backdrop-blur-md border-b border-[#ECE8E1]">
+        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+          <div onClick={resetAll} className="flex items-center gap-2 cursor-pointer">
+            <div className="w-9 h-9 rounded-2xl bg-[#D93848] text-white flex items-center justify-center text-lg">🍒</div>
+            <span className="font-extrabold text-lg">체리피킹</span>
+            <span className="text-xs font-semibold text-[#D93848] bg-[#FFF0F1] px-2 py-0.5 rounded-full">CherryPicking</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setBasketOpen(true)} className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white border border-[#ECE8E1] hover:border-[#D93848] text-sm font-bold">
+              <span>🍒 체리 바구니</span>
+              <span className="px-2 py-0.5 text-xs rounded-full bg-[#D93848] text-white font-extrabold">{bookmarks.length}</span>
+            </button>
+            {user ? (
+              <>
+                <button onClick={() => { setAuthTab('signup'); setAuthOpen(true); }} className="px-4 py-2 rounded-2xl bg-[#2E8B57] text-white text-sm font-bold">내 맞춤설정</button>
+                <button onClick={async () => { await supabase.auth.signOut(); setUser(null); setProfile(null); setBookmarks([]); setOnlyMatched(false); }} className="px-3 py-2 rounded-2xl bg-gray-200/70 text-gray-600 text-xs font-semibold">로그아웃</button>
+              </>
+            ) : (
+              <button onClick={() => { setAuthTab('signup'); setAuthOpen(true); }} className="px-4 py-2 rounded-2xl bg-[#D93848] text-white text-sm font-bold">회원가입 / 맞춤설정</button>
+            )}
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 pt-6">
+        {!profile ? (
+          <section className="rounded-3xl bg-gradient-to-br from-[#FFF2F3] via-white to-[#F2FBF6] border border-[#F3DCE0] p-6 sm:p-9 mb-7">
+            <span className="inline-block px-3 py-1 rounded-full bg-white border border-[#F3DCE0] text-xs font-bold text-[#D93848] mb-3">✨ 전국민 · 2030 청년 & 대학생 맞춤 혜택 큐레이션</span>
+            <h1 className="text-2xl sm:text-4xl font-extrabold leading-tight mb-3">
+              숨어있는 복지 지원금과 학생 제휴,<br />내 조건에 딱 맞는 것만 <span className="text-[#D93848]">체리피킹</span> 하세요
+            </h1>
+            <p className="text-sm text-gray-600 mb-6">국가·지자체 지원금부터 편의시설, 대학생 무료 구독 이벤트까지 한곳에 모았습니다.</p>
+            <div className="flex flex-wrap gap-2.5">
+              <button onClick={() => { setAuthTab('signup'); setAuthOpen(true); }} className="px-5 py-3 rounded-2xl bg-[#D93848] text-white font-bold text-sm">🍒 회원가입하고 내 혜택 찾기</button>
+              <button onClick={() => startDemo('student')} className="px-4 py-3 rounded-2xl bg-white border border-gray-200 hover:border-[#D93848] text-gray-700 font-bold text-xs sm:text-sm">🎓 24세 서울 대학생 체험</button>
+              <button onClick={() => startDemo('worker')} className="px-4 py-3 rounded-2xl bg-white border border-gray-200 hover:border-[#2E8B57] text-gray-700 font-bold text-xs sm:text-sm">💼 28세 1인가구 직장인 체험</button>
+            </div>
+          </section>
+        ) : (
+          <section className="rounded-3xl bg-white border-2 border-[#2E8B57]/30 p-6 sm:p-8 mb-7 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <span className="px-3 py-1 rounded-full bg-[#EBF7F0] text-[#2E8B57] text-xs font-extrabold">✓ 맞춤 분석 대시보드</span>
+                <span className="text-xs font-semibold text-gray-500">만 {new Date().getFullYear() - profile.birthYear}세 · {profile.region} · 소득 {profile.incomeBracket}분위 · {profile.statuses.join(', ')}</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold mb-1">
+                <span className="text-[#D93848]">{profile.name}</span>님이 신청 가능한 혜택은 총 <span className="text-[#2E8B57] underline">{matchedList.length}개</span>입니다!
+              </h2>
+              <p className="text-sm text-gray-500">연간 약 <strong className="text-[#1E1E24]">{(matchedSum / 10000).toLocaleString()}만 원</strong> 상당의 현금 지원 및 구독료 절약 효과가 있어요.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => setOnlyMatched(!onlyMatched)} className={`px-5 py-3 rounded-2xl text-sm font-extrabold ${onlyMatched ? 'bg-[#2E8B57] text-white' : 'bg-[#EBF7F0] text-[#2E8B57]'}`}>
+                {onlyMatched ? '✓ 내 맞춤 혜택만 보는 중' : '내 맞춤 혜택만 보기'}
+              </button>
+              <button onClick={() => { setAuthTab('signup'); setAuthOpen(true); }} className="px-4 py-3 rounded-2xl bg-gray-100 text-gray-700 text-xs font-bold">조건 수정</button>
+              {profile.isDemo && <button onClick={() => { setProfile(null); setOnlyMatched(false); }} className="px-3.5 py-3 rounded-2xl bg-gray-100 text-gray-500 text-xs font-semibold">체험 종료</button>}
+            </div>
+          </section>
+        )}
+
+        <section className="bg-white rounded-3xl border border-[#ECE8E1] p-5 sm:p-6 mb-6 space-y-3.5 text-sm">
+          <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="🔍 찾고 싶은 복지, 기업 할인, 편의시설 검색 (예: 월세, 노션, 교통비)" className="w-full px-4 py-3.5 rounded-2xl bg-[#FAF8F5] border border-[#E5E0D8] mb-2" />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="w-28 font-extrabold text-gray-700">혜택 유형별</span>
+            {CATEGORIES.map((o) => <button key={o.value} onClick={() => setCat(o.value)} className={`px-3.5 py-1.5 rounded-full font-semibold ${cat === o.value ? 'bg-[#1E1E24] text-white' : 'bg-[#FAF8F5] text-gray-600'}`}>{o.label}</button>)}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="w-28 font-extrabold text-gray-700">연령별</span>
+            {AGES.map((o) => <button key={o.value} onClick={() => setAgeRange(o.value)} className={`px-3.5 py-1.5 rounded-full font-semibold ${ageRange === o.value ? 'bg-[#1E1E24] text-white' : 'bg-[#FAF8F5] text-gray-600'}`}>{o.label}</button>)}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="w-28 font-extrabold text-gray-700">소득분위별</span>
+            {INCOMES.map((o) => <button key={o.value} onClick={() => setIncomeRange(o.value)} className={`px-3.5 py-1.5 rounded-full font-semibold ${incomeRange === o.value ? 'bg-[#1E1E24] text-white' : 'bg-[#FAF8F5] text-gray-600'}`}>{o.label}</button>)}
+          </div>
+          <hr className="border-[#F2EFE9]" />
+          {[
+            { title: '지역별', items: REGIONS, sel: selRegions, set: setSelRegions },
+            { title: '신분·상황', items: STATUSES, sel: selStatuses, set: setSelStatuses },
+            { title: '지원 형태', items: SUPPORTS, sel: selSupports, set: setSelSupports },
+          ].map((row) => (
+            <div key={row.title} className="flex flex-wrap items-center gap-1.5">
+              <div className="w-28 flex items-center gap-1">
+                <span className="font-extrabold text-gray-700">{row.title}</span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FFF0F1] text-[#D93848]">중복선택</span>
+              </div>
+              <button onClick={() => row.set([])} className={`px-3.5 py-1.5 rounded-full font-semibold border ${row.sel.length === 0 ? 'bg-[#D93848] text-white border-[#D93848]' : 'bg-white text-gray-600 border-gray-200'}`}>전체</button>
+              {row.items.map((v) => {
+                const on = row.sel.includes(v);
+                return <button key={v} onClick={() => toggleArr(row.sel, row.set, v)} className={`px-3.5 py-1.5 rounded-full font-semibold border ${on ? 'bg-[#FFF0F1] text-[#D93848] border-[#D93848]' : 'bg-white text-gray-600 border-gray-200'}`}>{on ? `✓ ${v}` : v}</button>;
+              })}
+            </div>
+          ))}
+        </section>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-extrabold text-lg">총 <span className="text-[#D93848]">{filtered.length}</span>개의 혜택</span>
+            {chips.map((c) => (
+              <span key={c.label} className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white border border-[#D93848]/30 text-xs font-bold text-[#D93848]">
+                {c.label} <button onClick={c.remove}>×</button>
+              </span>
+            ))}
+            {(chips.length > 0 || query || onlyMatched) && <button onClick={resetAll} className="text-xs font-semibold text-gray-500 underline ml-1">전체 초기화</button>}
+          </div>
+
+          <div className="inline-flex rounded-full bg-white border border-[#ECE8E1] p-1 text-xs font-bold">
+            <button
+              onClick={() => setSortBy('latest')}
+              className={`px-3.5 py-1.5 rounded-full transition ${sortBy === 'latest' ? 'bg-[#1E1E24] text-white' : 'text-gray-500 hover:text-gray-800'}`}
+            >
+              최신순
+            </button>
+            <button
+              onClick={() => setSortBy('popular')}
+              className={`px-3.5 py-1.5 rounded-full transition ${sortBy === 'popular' ? 'bg-[#D93848] text-white' : 'text-gray-500 hover:text-gray-800'}`}
+            >
+              인기순
+            </button>
+          </div>
         </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filtered.slice(0, visibleCount).map((item) => {
+            const saved = bookmarks.some((b) => b.benefit_id === item.id);
+            const ok = isEligible(item, profile);
+            return (
+              <div key={item.id} onClick={() => setDetail(item)} className="bg-white rounded-3xl border border-[#ECE8E1] hover:border-[#D93848]/50 hover:shadow-lg transition p-6 flex flex-col justify-between cursor-pointer">
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-3">
+                   <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#FFF0F1] text-[#D93848]">{item.category}</span>
+                      {item.tag && <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">#{item.tag}</span>}
+                      {ok && <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#EBF7F0] text-[#2E8B57]">✓ 내 맞춤</span>}
+                    </div>
+                    <button onClick={(e) => toggleBookmark(e, item.id)} className={`w-9 h-9 rounded-full flex items-center justify-center text-lg ${saved ? 'bg-[#FFF0F1] text-[#D93848]' : 'bg-[#FAF8F5] text-gray-400'}`}>{saved ? '♥' : '♡'}</button>
+                  </div>
+                  <p className="text-xs font-semibold text-gray-400 mb-1">{item.provider}</p>
+                  <h3 className="font-extrabold text-lg mb-2">{item.title}</h3>
+                  <p className="text-sm text-gray-600 mb-4">{item.description}</p>
+                </div>
+                <div>
+                  <div className="flex flex-wrap gap-1.5 mb-4">
+                    {item.regions.map((r) => <span key={r} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">📍 {r}</span>)}
+                    {item.target_statuses.slice(0, 3).map((s) => <span key={s} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">{s}</span>)}
+                  </div>
+                  <div className="pt-3.5 border-t border-[#F2EFE9] flex items-center justify-between">
+                    <span className="text-sm font-extrabold text-[#2E8B57]">연 {(item.annual_value / 10000).toLocaleString()}만 원</span>
+                    <span className="text-xs font-bold text-[#D93848]">자세히 보기 →</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>{/* <-- 386번 줄 (카드 그리드 닫는 태그) */}
+        {filtered.length > 24 && (
+          <div className="mt-8 flex justify-center gap-3">
+            {visibleCount < filtered.length && (
+              <button
+                onClick={() => setVisibleCount((prev) => prev + 24)}
+                className="rounded-full bg-[#D93848] px-7 py-3.5 font-extrabold text-white shadow-sm hover:bg-[#b82d3b] transition"
+              >
+                혜택 더보기 ({Math.min(visibleCount, filtered.length)} / {filtered.length}개)
+              </button>
+            )}
+
+            {visibleCount > 24 && (
+              <button
+                onClick={() => setVisibleCount((prev) => Math.max(24, prev - 24))}
+                className="rounded-full bg-white border border-[#E5E0D8] px-6 py-3.5 font-extrabold text-gray-700 shadow-sm hover:bg-[#FAF8F5] transition"
+              >
+                접기 ↑
+              </button>
+            )}
+          </div>
+        )}
+  
+        
       </main>
+
+      {basketOpen && (
+        <div onClick={() => setBasketOpen(false)} className="fixed inset-0 z-50 bg-black/40 flex justify-end">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-[#FAF8F5] h-full p-6 overflow-y-auto">
+            <div className="flex justify-between items-center pb-4 border-b border-[#ECE8E1] mb-5">
+              <h3 className="text-xl font-extrabold">🍒 나의 체리 바구니</h3>
+              <button onClick={() => setBasketOpen(false)} className="text-2xl font-bold">×</button>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-[#ECE8E1] mb-5">
+              <div className="flex justify-between text-sm mb-2"><span>담은 혜택 총 가치</span><span className="font-extrabold text-[#2E8B57]">연 {(basketSum / 10000).toLocaleString()}만 원</span></div>
+              <div className="flex justify-between text-xs text-gray-500 mb-1.5"><span>신청 완료 체크리스트</span><span className="font-bold text-[#D93848]">{appliedCnt} / {basketList.length}건 완료</span></div>
+              <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden"><div className="h-full bg-[#2E8B57]" style={{ width: `${basketList.length ? (appliedCnt / basketList.length) * 100 : 0}%` }} /></div>
+            </div>
+            <div className="space-y-3">
+              {basketList.map((item) => (
+                <div key={item.id} className="bg-white rounded-2xl p-4 border border-[#ECE8E1]">
+                  <div className="flex justify-between mb-2">
+                    <h4 className={`font-bold text-sm ${item.is_applied ? 'line-through text-gray-400' : ''}`}>{item.title}</h4>
+                    <button onClick={(e) => toggleBookmark(e, item.id)} className="text-xs text-gray-400">삭제</button>
+                  </div>
+                  <div className="flex justify-between items-center pt-2 border-t border-gray-100 text-xs">
+                    <label className="flex items-center gap-1.5 font-bold cursor-pointer">
+                      <input type="checkbox" checked={item.is_applied} onChange={() => toggleApplied(item.id, item.is_applied)} className="accent-[#2E8B57]" />
+                      <span>{item.is_applied ? '신청 완료됨!' : '신청 완료 체크'}</span>
+                    </label>
+                    <a href={item.official_url} target="_blank" rel="noreferrer" className="font-bold text-[#D93848]">신청 링크 →</a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {authOpen && (
+        <div onClick={() => setAuthOpen(false)} className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl">
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-xl font-extrabold">🍒 {user ? '내 맞춤 조건 수정' : '회원가입 & 맞춤설정'}</h3>
+              <button onClick={() => setAuthOpen(false)} className="text-2xl font-bold">×</button>
+            </div>
+            {!user && (
+              <div className="flex bg-[#FAF8F5] p-1 rounded-2xl mb-4 text-sm font-bold">
+                <button type="button" onClick={() => setAuthTab('signup')} className={`flex-1 py-2 rounded-xl ${authTab === 'signup' ? 'bg-white text-[#D93848]' : 'text-gray-500'}`}>신규 가입</button>
+                <button type="button" onClick={() => setAuthTab('login')} className={`flex-1 py-2 rounded-xl ${authTab === 'login' ? 'bg-white text-[#1E1E24]' : 'text-gray-500'}`}>기존 로그인</button>
+              </div>
+            )}
+            {authTab === 'login' && !user ? (
+              <form onSubmit={handleLogin} className="space-y-3 text-sm">
+                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="이메일" className="w-full border rounded-xl px-4 py-3" />
+                <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="비밀번호(6자 이상)" className="w-full border rounded-xl px-4 py-3" />
+                <button type="submit" className="w-full py-3.5 rounded-2xl bg-[#1E1E24] text-white font-bold">로그인하기</button>
+              </form>
+            ) : (
+              <form onSubmit={handleSaveAccount} className="space-y-3 text-sm">
+                {!user && (
+                  <>
+                    <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="이메일" className="w-full border rounded-xl px-3.5 py-2.5" />
+                    <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="비밀번호(6자 이상)" className="w-full border rounded-xl px-3.5 py-2.5" />
+                  </>
+                )}
+                <input type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="닉네임" className="w-full border rounded-xl px-3.5 py-2.5" />
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="number" value={birthYear} onChange={(e) => setBirthYear(Number(e.target.value))} placeholder="출생연도" className="border rounded-xl px-3.5 py-2.5" />
+                  <select value={region} onChange={(e) => setRegion(e.target.value)} className="border rounded-xl px-3.5 py-2.5 bg-white">
+                    <option value="서울">서울</option>
+                    <option value="경기">경기</option>
+                    <option value="전국">그 외 지역</option>
+                  </select>
+                </div>
+                <input type="number" min={1} max={10} value={income} onChange={(e) => setIncome(Number(e.target.value))} placeholder="소득분위 (1~10)" className="w-full border rounded-xl px-3.5 py-2.5" />
+                <div className="flex flex-wrap gap-1.5">
+                  {STATUSES.map((s) => (
+                    <button key={s} type="button" onClick={() => toggleArr(statuses, setStatuses, s)} className={`px-3 py-1.5 rounded-full text-xs font-bold border ${statuses.includes(s) ? 'bg-[#D93848] text-white border-[#D93848]' : 'bg-gray-50 text-gray-600'}`}>{s}</button>
+                  ))}
+                </div>
+                <button type="submit" className="w-full py-3.5 rounded-2xl bg-[#D93848] text-white font-extrabold">저장하고 내 맞춤 혜택 보기</button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {detail && (
+        <div onClick={() => setDetail(null)} className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl">
+            <div className="flex justify-between mb-3">
+              <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-[#FFF0F1] text-[#D93848]">{detail.category}</span>
+              <button onClick={() => setDetail(null)} className="text-2xl font-bold">×</button>
+            </div>
+            <p className="text-xs text-gray-400 font-bold mb-1">{detail.provider}</p>
+            <h3 className="text-2xl font-extrabold mb-3">{detail.title}</h3>
+            <p className="text-sm text-gray-600 mb-5">{detail.description}</p>
+            <div className="bg-[#FAF8F5] rounded-2xl p-4 space-y-2 text-sm mb-6">
+              <div className="flex justify-between"><span className="text-gray-500">연령</span><span className="font-bold">만 {detail.min_age}세 ~ {detail.max_age >= 99 ? '제한없음' : `${detail.max_age}세`}</span></div>
+              <div className="flex justify-between"><span className="text-gray-500">소득</span><span className="font-bold">{detail.max_income_bracket >= 99 ? '소득 무관' : `${detail.max_income_bracket}분위 이하`}</span></div>
+              <div className="flex justify-between"><span className="text-gray-500">지역</span><span className="font-bold">{detail.regions.join(', ')}</span></div>
+              <div className="flex justify-between"><span className="text-gray-500">신청기간</span><span className="font-bold">{detail.apply_period}</span></div>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={(e) => toggleBookmark(e, detail.id)} className="px-4 py-3.5 rounded-2xl font-extrabold text-sm border">
+                {bookmarks.some((b) => b.benefit_id === detail.id) ? '♥ 담기 완료' : '♡ 바구니 담기'}
+              </button>
+              <a href={detail.official_url} target="_blank" rel="noreferrer" className="flex-1 text-center py-3.5 rounded-2xl bg-[#D93848] text-white font-extrabold text-sm">공식 신청 사이트로 이동 →</a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
