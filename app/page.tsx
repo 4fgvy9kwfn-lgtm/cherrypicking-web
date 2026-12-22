@@ -575,43 +575,7 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
     })}
   </div>
 )}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filtered.slice(0, visibleCount).map((item) => {
-            const saved = bookmarks.some((b) => b.benefit_id === item.id);
-            const ok = isEligible(item, profile);
-            return (
-              <div key={item.id} onClick={() => setDetail(item)} className="bg-white rounded-3xl border border-[#ECE8E1] hover:border-[#D93848]/50 hover:shadow-lg transition p-6 flex flex-col justify-between cursor-pointer">
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-3">
-                   <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#FFF0F1] text-[#D93848]">{item.category}</span>
-                      {item.tag && <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">#{item.tag}</span>}
-                      {ok && <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#EBF7F0] text-[#2E8B57]">✓ 내 맞춤</span>}
-                    </div>
-                    <button onClick={(e) => toggleBookmark(e, item.id)} className={`w-9 h-9 rounded-full flex items-center justify-center text-lg ${saved ? 'bg-[#FFF0F1] text-[#D93848]' : 'bg-[#FAF8F5] text-gray-400'}`}>{saved ? '♥' : '♡'}</button>
-                  </div>
-                  <p className="text-xs font-semibold text-gray-400 mb-1">{item.provider}</p>
-                  <h3 className="font-extrabold text-lg mb-2">{item.title}</h3>
-                  <p className="text-sm text-gray-600 mb-4">{item.description}</p>
-                </div>
-                <div>
-                  <div className="flex flex-wrap gap-1.5 mb-4">
-                    {item.regions.map((r) => <span key={r} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">📍 {r}</span>)}
-                    {item.target_statuses.slice(0, 3).map((s) => <span key={s} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">{s}</span>)}
-                  </div>
-                  <div className="pt-3.5 border-t border-[#F2EFE9] flex items-center justify-between">
-                   <span className={`text-sm font-extrabold ${item.annual_value > 0 ? 'text-[#2E8B57]' : 'text-[#6B655E]'}`}>
-                    {item.annual_value > 0
-                     ? `연 ${(item.annual_value / 10000).toLocaleString()}만 원`
-                     : '조건별 상이'}
-                   </span>
-                   <span className="text-xs font-bold text-[#D93848]">자세히 보기 →</span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>{/* <-- 386번 줄 (카드 그리드 닫는 태그) */}
+        
         {filtered.length > 24 && (
           <div className="mt-8 flex justify-center gap-3">
             {visibleCount < filtered.length && (
