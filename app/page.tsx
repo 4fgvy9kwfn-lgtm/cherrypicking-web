@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { createClient } from '@supabase/supabase-js';
+import AuthModal from '@/components/AuthModal';
+
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -99,17 +101,36 @@ export default function CherryPickingApp() {
   const [visibleCount, setVisibleCount] = useState(24);
   const [sortBy, setSortBy] = useState<'latest' | 'popular'>('latest');
 
+  const [showAuth, setShowAuth] = useState(false);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+
   useEffect(() => {
-    supabase.from('benefits').select('*').order('id').range(0, 4999).then(({ data }) => {
-      if (data) setBenefits(data);
-    });
-    supabase.auth.getUser().then(({ data }) => {
-      if (data.user) {
-        setUser(data.user);
-        loadUser(data.user.id, data.user.email ?? '');
-      }
-    });
-  }, []);
+  supabase.from('benefits').select('*').order('id').range(0, 4999).then(({ data }) => {
+    if (data) setBenefits(data);
+  });
+
+  supabase.auth.getUser().then(({ data }) => {
+    if (data.user) {
+      setUser(data.user);
+      loadUser(data.user.id, data.user.email ?? '');
+    }
+  });
+
+  const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    if (session?.user) {
+      setUser(session.user);
+      loadUser(session.user.id, session.user.email ?? '');
+    } else {
+      setUser(null);
+      setBookmarks([]);
+      setProfile(null);
+    }
+  });
+
+  return () => {
+    listener.subscription.unsubscribe();
+  };
+}, []);
 
   async function loadUser(uid: string, mail: string) {
     const { data: p } = await supabase.from('profiles').select('*').eq('id', uid).single();
@@ -390,13 +411,37 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
               <span className="px-2 py-0.5 text-xs rounded-full bg-[#D93848] text-white font-extrabold">{bookmarks.length}</span>
             </button>
             {user ? (
-              <>
-                <button onClick={() => { setAuthTab('signup'); setAuthOpen(true); }} className="px-4 py-2 rounded-2xl bg-[#2E8B57] text-white text-sm font-bold">내 맞춤설정</button>
-                <button onClick={async () => { await supabase.auth.signOut(); setUser(null); setProfile(null); setBookmarks([]); setOnlyMatched(false); }} className="px-3 py-2 rounded-2xl bg-gray-200/70 text-gray-600 text-xs font-semibold">로그아웃</button>
-              </>
-            ) : (
-              <button onClick={() => { setAuthTab('signup'); setAuthOpen(true); }} className="px-4 py-2 rounded-2xl bg-[#D93848] text-white text-sm font-bold">회원가입 / 맞춤설정</button>
-            )}
+  <>
+    <span className="hidden sm:inline text-xs font-semibold text-gray-500">
+      {user.email}
+    </span>
+    <button
+      onClick={() => { setAuthTab('signup'); setAuthOpen(true); }}
+      className="px-4 py-2 rounded-2xl bg-[#2E8B57] text-white text-sm font-bold"
+    >
+      내 맞춤설정
+    </button>
+    <button
+      onClick={async () => {
+        await supabase.auth.signOut();
+        setUser(null);
+        setProfile(null);
+        setBookmarks([]);
+        setOnlyMatched(false);
+      }}
+      className="px-3 py-2 rounded-2xl bg-gray-200/70 text-gray-600 text-xs font-semibold"
+    >
+      로그아웃
+    </button>
+  </>
+) : (
+  <button
+    onClick={() => setShowAuth(true)}
+    className="px-4 py-2 rounded-2xl bg-[#D93848] text-white text-sm font-bold"
+  >
+    로그인 / 회원가입
+  </button>
+)}  
           </div>
         </div>
       </header>
@@ -708,6 +753,13 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
           </div>
         </div>
       )}
+      {showAuth && (
+  <AuthModal
+    supabase={supabase}
+    onClose={() => setShowAuth(false)}
+    onSuccess={() => {}}
+  />
+)}
     </div>
   );
 }
