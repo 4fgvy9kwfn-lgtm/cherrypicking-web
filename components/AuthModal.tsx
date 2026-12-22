@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 interface AuthModalProps {
   supabase: SupabaseClient;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (mode: 'login' | 'signup') => void;
 }
 
 export default function AuthModal({ supabase, onClose, onSuccess }: AuthModalProps) {
@@ -29,7 +29,7 @@ export default function AuthModal({ supabase, onClose, onSuccess }: AuthModalPro
         });
         if (error) throw error;
         setMessage('회원가입이 완료되었습니다! 바로 로그인됩니다.');
-        onSuccess();
+        onSuccess('signup');
         onClose();
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -37,7 +37,7 @@ export default function AuthModal({ supabase, onClose, onSuccess }: AuthModalPro
           password,
         });
         if (error) throw error;
-        onSuccess();
+        onSuccess('login');
         onClose();
       }
     } catch (err: any) {

@@ -754,12 +754,17 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
         </div>
       )}
       {showAuth && (
-  <AuthModal
-    supabase={supabase}
-    onClose={() => setShowAuth(false)}
-    onSuccess={() => {}}
-  />
-)}
+       <AuthModal
+        supabase={supabase}
+        onClose={() => setShowAuth(false)}
+        onSuccess={(mode) => {
+         if (mode === 'signup') {
+          setAuthTab('signup');
+          setAuthOpen(true);
+        }
+      }}
+    />
+  )}
     </div>
   );
 }
