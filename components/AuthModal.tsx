@@ -47,6 +47,22 @@ export default function AuthModal({ supabase, onClose, onSuccess }: AuthModalPro
     }
   };
 
+  // 👇 [추가 1] 소셜 로그인 함수 (handleSubmit 끝나는 바로 아래)
+  const handleSocialLogin = async (provider: 'google' | 'kakao') => {
+    setLoading(true);
+    setMessage('');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
+    if (error) {
+      setMessage(error.message || '소셜 로그인 중 오류가 발생했습니다.');
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-xl">
@@ -93,6 +109,32 @@ export default function AuthModal({ supabase, onClose, onSuccess }: AuthModalPro
             {loading ? '처리 중...' : mode === 'login' ? '로그인' : '가입하기'}
           </button>
         </form>
+        {/* 👇 [추가 2] 구분선과 구글·카카오 버튼 (</form> 바로 아래) */}
+        <div className="my-4 flex items-center gap-2 text-xs text-gray-400">
+          <div className="h-px flex-1 bg-[#ECE8E1]" />
+          <span>또는</span>
+          <div className="h-px flex-1 bg-[#ECE8E1]" />
+        </div>
+
+        <div className="space-y-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => handleSocialLogin('google')}
+            className="w-full rounded-xl border border-[#ECE8E1] bg-white py-2.5 text-sm font-bold text-[#2D2A26] hover:bg-gray-50 disabled:opacity-50"
+          >
+            Google로 계속하기
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => handleSocialLogin('kakao')}
+            className="w-full rounded-xl bg-[#FEE500] py-2.5 text-sm font-bold text-[#191919] hover:opacity-90 disabled:opacity-50"
+          >
+            카카오로 계속하기
+          </button>
+        </div>
+        {/* 👆 여기까지 추가 */}
 
         <div className="mt-4 text-center text-xs text-gray-500">
           {mode === 'login' ? (
