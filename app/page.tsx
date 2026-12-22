@@ -328,6 +328,7 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
   }).filter(Boolean) as (Benefit & { is_applied: boolean })[];
   const basketSum = basketList.reduce((s, b) => s + (b.annual_value ?? 0), 0);
   const appliedCnt = basketList.filter((b) => b.is_applied).length;
+  const hasUnpricedInBasket = basketList.some((b) => !b.annual_value || b.annual_value <= 0);
 
   const chips: { label: string; remove: () => void }[] = [];
   if (cat !== '전체') chips.push({ label: CATEGORIES.find((c) => c.value === cat)?.label || cat, remove: () => setCat('전체') });
@@ -485,8 +486,12 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
                     {item.target_statuses.slice(0, 3).map((s) => <span key={s} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">{s}</span>)}
                   </div>
                   <div className="pt-3.5 border-t border-[#F2EFE9] flex items-center justify-between">
-                    <span className="text-sm font-extrabold text-[#2E8B57]">연 {(item.annual_value / 10000).toLocaleString()}만 원</span>
-                    <span className="text-xs font-bold text-[#D93848]">자세히 보기 →</span>
+                   <span className={`text-sm font-extrabold ${item.annual_value > 0 ? 'text-[#2E8B57]' : 'text-[#6B655E]'}`}>
+                    {item.annual_value > 0
+                     ? `연 ${(item.annual_value / 10000).toLocaleString()}만 원`
+                     : '조건별 상이'}
+                   </span>
+                   <span className="text-xs font-bold text-[#D93848]">자세히 보기 →</span>
                   </div>
                 </div>
               </div>
