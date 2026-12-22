@@ -270,10 +270,13 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
   return relatedWords.some((word) => text.includes(word));
 }
 
-  const filtered = useMemo(() => {
-    const seen = new Set<string>(); // 이미 통과한 제목·URL 기록용
+  // 조건 중 하나(except)만 빼고 필터링 + 중복 제거를 수행하는 공통 함수
+  const runFilter = (
+    except?: 'onlyMatched' | 'query' | 'cat' | 'age' | 'income' | 'regions' | 'statuses' | 'supports'
+  ) => {
+    const seen = new Set<string>();
 
-    const list = benefits.filter((b) => {
+    return benefits.filter((b) => {
       if (isExpired(b.apply_period)) return false;
 
       // 제목(공백 제거·소문자화) 또는 공식 URL이 이미 나왔으면 중복으로 제외
@@ -283,34 +286,46 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
         return false;
       }
 
-      if (onlyMatched && profile && !isEligible(b, profile)) return false;
-      const fullText = `${b.title} ${b.provider} ${b.description} ${b.tag}`;
-      if (!matchesSearchQuery(fullText, query)) return false;
-      if (cat !== '전체' && b.category !== cat) return false;
-      if (ageRange !== '전체') {
+      if (except !== 'onlyMatched' && onlyMatched && profile && !isEligible(b, profile)) return false;
+
+      if (except !== 'query') {
+        const fullText = `${b.title} ${b.provider} ${b.description} ${b.tag}`;
+        if (!matchesSearchQuery(fullText, query)) return false;
+      }
+
+      if (except !== 'cat' && cat !== '전체' && b.category !== cat) return false;
+
+      if (except !== 'age' && ageRange !== '전체') {
         const [mn, mx] = ageRange.split('-').map(Number);
         if (b.max_age < mn || b.min_age > mx) return false;
       }
-      if (incomeRange !== '전체') {
+
+      if (except !== 'income' && incomeRange !== '전체') {
         if (incomeRange === '99' && b.max_income_bracket < 99) return false;
         if (incomeRange !== '99') {
           const maxB = Number(incomeRange.split('-')[1]);
           if (b.max_income_bracket < 99 && b.max_income_bracket > maxB) return false;
         }
       }
+
       if (
-  selRegions.length > 0 &&
-  !b.regions.includes('전국') &&
-  !b.regions.some((r) => selRegions.includes(r))
-) return false;
-      if (selStatuses.length > 0 && !b.target_statuses.some((s) => selStatuses.includes(s))) return false;
-      if (selSupports.length > 0 && !b.support_types.some((t) => selSupports.includes(t))) return false;
+        except !== 'regions' &&
+        selRegions.length > 0 &&
+        !b.regions.includes('전국') &&
+        !b.regions.some((r) => selRegions.includes(r))
+      ) return false;
+
+      if (except !== 'statuses' && selStatuses.length > 0 && !b.target_statuses.some((s) => selStatuses.includes(s))) return false;
+      if (except !== 'supports' && selSupports.length > 0 && !b.support_types.some((t) => selSupports.includes(t))) return false;
 
       seen.add(`t:${normTitle}`);
       if (normUrl) seen.add(`u:${normUrl}`);
       return true;
     });
+  };
 
+  const filtered = useMemo(() => {
+    const list = runFilter();
     return [...list].sort((a, b) => {
       if (sortBy === 'popular') {
         const diff = (b.bookmark_count ?? 0) - (a.bookmark_count ?? 0);
@@ -319,6 +334,28 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
       return b.id - a.id;
     });
   }, [benefits, onlyMatched, profile, query, cat, ageRange, incomeRange, selRegions, selStatuses, selSupports, sortBy]);
+
+  // 0건일 때: 어떤 필터 하나만 풀면 결과가 가장 많이 나오는지 자동 계산
+  const filterDiagnostics = useMemo(() => {
+    if (filtered.length > 0) return [];
+
+    const candidates: { label: string; count: number; onRemove: () => void }[] = [];
+    const check = (label: string, key: Parameters<typeof runFilter>[0], onRemove: () => void) => {
+      const count = runFilter(key).length;
+      if (count > 0) candidates.push({ label, count, onRemove });
+    };
+
+    if (onlyMatched && profile) check('맞춤 조건만 보기', 'onlyMatched', () => setOnlyMatched(false));
+    if (query.trim()) check(`검색어 "${query}"`, 'query', () => setQuery(''));
+    if (cat !== '전체') check(`유형(${cat})`, 'cat', () => setCat('전체'));
+    if (ageRange !== '전체') check('연령 조건', 'age', () => setAgeRange('전체'));
+    if (incomeRange !== '전체') check('소득분위 조건', 'income', () => setIncomeRange('전체'));
+    if (selRegions.length > 0) check('지역 조건', 'regions', () => setSelRegions([]));
+    if (selStatuses.length > 0) check('신분·상황 조건', 'statuses', () => setSelStatuses([]));
+    if (selSupports.length > 0) check('지원 형태 조건', 'supports', () => setSelSupports([]));
+
+    return candidates.sort((a, b) => b.count - a.count);
+  }, [filtered.length, benefits, onlyMatched, profile, query, cat, ageRange, incomeRange, selRegions, selStatuses, selSupports]);
 
   const matchedList = useMemo(() => (profile ? benefits.filter((b) => isEligible(b, profile)) : []), [benefits, profile]);
   const matchedSum = matchedList.reduce((s, b) => s + (b.annual_value ?? 0), 0);
@@ -460,7 +497,84 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
             </button>
           </div>
         </div>
+{filtered.length === 0 ? (
+  <div className="py-12 px-6 text-center rounded-3xl bg-white border border-[#ECE8E1]">
+    <p className="text-base font-bold text-[#2D2A26] mb-1">
+      선택한 조건에 맞는 혜택이 없어요.
+    </p>
+    <p className="text-sm text-[#6B655E] mb-5">
+      아래 조건 하나만 풀면 바로 혜택을 찾을 수 있습니다.
+    </p>
 
+    {filterDiagnostics.length > 0 && (
+      <div className="flex flex-wrap justify-center gap-2 mb-4">
+        {filterDiagnostics.slice(0, 2).map((sug) => (
+          <button
+            key={sug.label}
+            onClick={sug.onRemove}
+            className="px-4 py-2 rounded-full text-xs font-bold bg-[#FFF1F2] text-[#D93848] border border-[#FECDD3] hover:bg-[#FFE4E6] transition"
+          >
+            {sug.label}만 풀고 {sug.count}개 보기
+          </button>
+        ))}
+      </div>
+    )}
+
+    <button
+      onClick={() => {
+        setQuery('');
+        setCat('전체');
+        setAgeRange('전체');
+        setIncomeRange('전체');
+        setSelRegions([]);
+        setSelStatuses([]);
+        setSelSupports([]);
+        setOnlyMatched(false);
+      }}
+      className="px-5 py-2.5 rounded-full text-xs font-bold bg-[#2D2A26] text-white"
+    >
+      전체 필터 초기화
+    </button>
+  </div>
+) : (
+  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+    {filtered.slice(0, visibleCount).map((item) => {
+      const saved = bookmarks.some((b) => b.benefit_id === item.id);
+      const ok = isEligible(item, profile);
+      return (
+        <div key={item.id} onClick={() => setDetail(item)} className="bg-white rounded-3xl border border-[#ECE8E1] hover:border-[#D93848]/50 hover:shadow-lg transition p-6 flex flex-col justify-between cursor-pointer">
+          <div>
+            <div className="flex items-start justify-between gap-2 mb-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#FFF0F1] text-[#D93848]">{item.category}</span>
+                {item.tag && <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">#{item.tag}</span>}
+                {ok && <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#EBF7F0] text-[#2E8B57]">✓ 내 맞춤</span>}
+              </div>
+              <button onClick={(e) => toggleBookmark(e, item.id)} className={`w-9 h-9 rounded-full flex items-center justify-center text-lg ${saved ? 'bg-[#FFF0F1] text-[#D93848]' : 'bg-[#FAF8F5] text-gray-400'}`}>{saved ? '♥' : '♡'}</button>
+            </div>
+            <p className="text-xs font-semibold text-gray-400 mb-1">{item.provider}</p>
+            <h3 className="font-extrabold text-lg mb-2">{item.title}</h3>
+            <p className="text-sm text-gray-600 mb-4">{item.description}</p>
+          </div>
+          <div>
+            <div className="flex flex-wrap gap-1.5 mb-4">
+              {item.regions.map((r) => <span key={r} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">📍 {r}</span>)}
+              {item.target_statuses.slice(0, 3).map((s) => <span key={s} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">{s}</span>)}
+            </div>
+            <div className="pt-3.5 border-t border-[#F2EFE9] flex items-center justify-between">
+              <span className={`text-sm font-extrabold ${item.annual_value > 0 ? 'text-[#2E8B57]' : 'text-[#6B655E]'}`}>
+                {item.annual_value > 0
+                  ? `연 ${(item.annual_value / 10000).toLocaleString()}만 원`
+                  : '조건별 상이'}
+              </span>
+              <span className="text-xs font-bold text-[#D93848]">자세히 보기 →</span>
+            </div>
+          </div>
+        </div>
+      );
+    })}
+  </div>
+)}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filtered.slice(0, visibleCount).map((item) => {
             const saved = bookmarks.some((b) => b.benefit_id === item.id);
