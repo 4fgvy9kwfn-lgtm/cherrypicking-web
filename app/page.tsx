@@ -148,7 +148,12 @@ export default function CherryPickingApp() {
       setRegion(loaded.region);
       setIncome(loaded.incomeBracket);
       setStatuses(loaded.statuses);
-    }
+    } else {
+  // 👇 [추가] 구글 등 소셜 로그인으로 처음 들어와서 프로필이 비어 있으면 맞춤설정 창 자동 열기
+  setNickname(mail.split('@')[0]);
+  setAuthTab('signup');
+  setAuthOpen(true);
+}
     const { data: bm } = await supabase.from('bookmarks').select('benefit_id, is_applied').eq('user_id', uid);
     if (bm) setBookmarks(bm);
   }
