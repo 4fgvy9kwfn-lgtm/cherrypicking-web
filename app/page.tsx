@@ -295,24 +295,35 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
 
   return relatedWords.some((word) => text.includes(word));
 }
-
-  // 조건 중 하나(except)만 빼고 필터링 + 중복 제거를 수행하는 공통 함수
-  const runFilter = (
-    except?: 'onlyMatched' | 'query' | 'cat' | 'age' | 'income' | 'regions' | 'statuses' | 'supports'
-  ) => {
+// 1) 마감된 혜택 제외 + 제목/URL 중복 제거된 기본 목록
+  const validBenefits = useMemo(() => {
     const seen = new Set<string>();
-
     return benefits.filter((b) => {
       if (isExpired(b.apply_period)) return false;
 
-      // 제목(공백 제거·소문자화) 또는 공식 URL이 이미 나왔으면 중복으로 제외
       const normTitle = b.title.replace(/\s+/g, '').toLowerCase();
       const normUrl = (b.official_url || '').split('?')[0].replace(/\/$/, '').toLowerCase();
       if (seen.has(`t:${normTitle}`) || (normUrl && seen.has(`u:${normUrl}`))) {
         return false;
       }
 
+      seen.add(`t:${normTitle}`);
+      if (normUrl) seen.add(`u:${normUrl}`);
+      return true;
+    });
+  }, [benefits]);
+
+  // 2) 상단 대시보드 숫자 (마감·중복 제거 + 내 조건 매칭)
+  const matchedList = useMemo(
+    () => (profile ? validBenefits.filter((b) => isEligible(b, profile)) : []),
+    [validBenefits, profile]
+  );
+  const runFilter = (
+    except?: 'onlyMatched' | 'query' | 'cat' | 'age' | 'income' | 'regions' | 'statuses' | 'supports'
+  ) => {
+    return validBenefits.filter((b) => {
       if (except !== 'onlyMatched' && onlyMatched && profile && !isEligible(b, profile)) return false;
+      // ... 아래 기존 query, cat, age 등 필터 코드는 그대로 유지
 
       if (except !== 'query') {
         const fullText = `${b.title} ${b.provider} ${b.description} ${b.tag}`;
@@ -343,10 +354,7 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
 
       if (except !== 'statuses' && selStatuses.length > 0 && !b.target_statuses.some((s) => selStatuses.includes(s))) return false;
       if (except !== 'supports' && selSupports.length > 0 && !b.support_types.some((t) => selSupports.includes(t))) return false;
-
-      seen.add(`t:${normTitle}`);
-      if (normUrl) seen.add(`u:${normUrl}`);
-      return true;
+        return true; // 👈 이 줄이 없으면 0개가 됩니다! 꼭 추가해 주세요.
     });
   };
 
@@ -359,7 +367,7 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
       }
       return b.id - a.id;
     });
-  }, [benefits, onlyMatched, profile, query, cat, ageRange, incomeRange, selRegions, selStatuses, selSupports, sortBy]);
+  }, [validBenefits, onlyMatched, profile, query, cat, ageRange, incomeRange, selRegions, selStatuses, selSupports, sortBy]);
 
   // 0건일 때: 어떤 필터 하나만 풀면 결과가 가장 많이 나오는지 자동 계산
   const filterDiagnostics = useMemo(() => {
@@ -383,7 +391,7 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
     return candidates.sort((a, b) => b.count - a.count);
   }, [filtered.length, benefits, onlyMatched, profile, query, cat, ageRange, incomeRange, selRegions, selStatuses, selSupports]);
 
-  const matchedList = useMemo(() => (profile ? benefits.filter((b) => isEligible(b, profile)) : []), [benefits, profile]);
+  
   const matchedSum = matchedList.reduce((s, b) => s + (b.annual_value ?? 0), 0);
   const basketList = bookmarks.map((bm) => {
     const found = benefits.find((b) => b.id === bm.benefit_id);
