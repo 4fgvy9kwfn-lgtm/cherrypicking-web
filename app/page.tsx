@@ -105,9 +105,39 @@ export default function CherryPickingApp() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   useEffect(() => {
-  supabase.from('benefits').select('*').order('id').range(0, 4999).then(({ data }) => {
-    if (data) setBenefits(data);
-  });
+  async function loadAllBenefits() {
+    const PAGE_SIZE = 1000;
+    let allData: any[] = []; // Benefit[] 타입이 있다면 교체 가능
+    let from = 0;
+
+    while (true) {
+      const { data, error } = await supabase
+        .from('benefits')
+        .select('*')
+        .eq('is_active', true) // 숨김 처리(is_active=false)한 혜택 제외
+        .order('id', { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+
+      if (error) {
+        console.error('혜택 조회 오류:', error);
+        break;
+      }
+
+      if (!data || data.length === 0) break;
+
+      allData = allData.concat(data);
+
+      // 가져온 개수가 1,000개 미만이면 마지막 페이지이므로 종료
+      if (data.length < PAGE_SIZE) break;
+
+      from += PAGE_SIZE;
+    }
+
+    setBenefits(allData);
+    
+  }
+
+  loadAllBenefits();
 
   supabase.auth.getUser().then(({ data }) => {
     if (data.user) {
@@ -115,6 +145,8 @@ export default function CherryPickingApp() {
       loadUser(data.user.id, data.user.email ?? '');
     }
   });
+
+
 
   const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
     if (session?.user) {
@@ -279,39 +311,72 @@ const SYNONYM_GROUPS: string[][] = [
   ['github', '깃허브'],
 ];
 
-// 3. 기본 검색어와 한·영 동의어를 모두 검사하는 함수
+// 3. 기본 검색어(띄어쓰기 무시·다중 키워드 AND)와 한·영 동의어를 모두 검사하는 함수
 function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return true;
 
-  const text = targetText.toLowerCase();
-  if (text.includes(q)) return true;
+  // 본문에서 공백을 제거하고 소문자로 통일
+  const normalizedText = targetText.replace(/\s+/g, '').toLowerCase();
 
-  if (q.length < 2) return false;
+  // 띄어쓰기로 나눈 모든 키워드를 만족해야 통과 (AND 조건)
+  const keywords = q.split(/\s+/).filter(Boolean);
 
-  const relatedWords = SYNONYM_GROUPS
-    .filter((group) => group.some((word) => word.includes(q) || q.includes(word)))
-    .flat();
+  return keywords.every((kw) => {
+    // 1) 키워드 자체가 본문에 포함되어 있으면 바로 통과
+    if (normalizedText.includes(kw)) return true;
 
-  return relatedWords.some((word) => text.includes(word));
+    // 2) 1글자 이하의 검색어는 동의어 확장 생략 (노이즈 방지)
+    if (kw.length < 2) return false;
+
+    // 3) 키워드와 관련된 동의어 그룹이 본문에 하나라도 포함되어 있으면 통과
+    const relatedWords = SYNONYM_GROUPS
+      .filter((group) =>
+        group.some((rawWord) => {
+          const word = rawWord.replace(/\s+/g, '').toLowerCase();
+          return word.includes(kw) || kw.includes(word);
+        })
+      )
+      .flat()
+      .map((w) => w.replace(/\s+/g, '').toLowerCase());
+
+    return relatedWords.some((word) => normalizedText.includes(word));
+  });
 }
 // 1) 마감된 혜택 제외 + 제목/URL 중복 제거된 기본 목록
   const validBenefits = useMemo(() => {
-    const seen = new Set<string>();
-    return benefits.filter((b) => {
-      if (isExpired(b.apply_period)) return false;
+  const seenTitles = new Set<string>();
+  const seenUrls = new Set<string>();
 
-      const normTitle = b.title.replace(/\s+/g, '').toLowerCase();
-      const normUrl = (b.official_url || '').split('?')[0].replace(/\/$/, '').toLowerCase();
-      if (seen.has(`t:${normTitle}`) || (normUrl && seen.has(`u:${normUrl}`))) {
-        return false;
+  return benefits.filter((b) => {
+    if (isExpired(b.apply_period)) return false;
+
+    const normTitle = b.title.replace(/\s+/g, '').toLowerCase();
+    if (seenTitles.has(normTitle)) return false;
+
+    // URL 중복 체크: 메인 도메인("/")만 있는 주소는 제외하고, 상세 주소일 때만 비교
+    let isDupUrl = false;
+    if (b.official_url) {
+      try {
+        const parsed = new URL(b.official_url);
+        const isRootOnly = parsed.pathname === '/' && !parsed.search;
+        const fullUrl = `${parsed.origin}${parsed.pathname.replace(/\/$/, '')}${parsed.search}`.toLowerCase();
+        if (!isRootOnly && seenUrls.has(fullUrl)) {
+          isDupUrl = true;
+        } else if (!isRootOnly) {
+          seenUrls.add(fullUrl);
+        }
+      } catch {
+        // 잘못된 URL 형식은 제목 기준으로만 처리
       }
+    }
 
-      seen.add(`t:${normTitle}`);
-      if (normUrl) seen.add(`u:${normUrl}`);
-      return true;
-    });
-  }, [benefits]);
+    if (isDupUrl) return false;
+
+    seenTitles.add(normTitle);
+    return true;
+  });
+}, [benefits]);
 
   // 2) 상단 대시보드 숫자 (마감·중복 제거 + 내 조건 매칭)
   const matchedList = useMemo(
