@@ -3,12 +3,14 @@
 import { useState, useEffect, useMemo } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import AuthModal from '@/components/AuthModal';
-
+import CherryMotionHero from '@/components/CherryMotionHero'; // [삭제 가능] 모션 히어로
+import CherryPopularSection from '@/components/CherryPopularSection'; // [삭제 가능] 인기 혜택
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
+
 
 interface Benefit {
   id: number;
@@ -27,6 +29,8 @@ interface Benefit {
   apply_period: string;
   official_url: string;
   bookmark_count?: number;
+  is_featured?: boolean;
+  view_count?: number;
 }
 
 interface BookmarkItem {
@@ -103,6 +107,7 @@ export default function CherryPickingApp() {
 
   const [showAuth, setShowAuth] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   useEffect(() => {
   async function loadAllBenefits() {
@@ -477,52 +482,71 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1E1E24] pb-24">
       <header className="sticky top-0 z-30 bg-[#FAF8F5]/90 backdrop-blur-md border-b border-[#ECE8E1]">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div onClick={resetAll} className="flex items-center gap-2 cursor-pointer">
-            <div className="w-9 h-9 rounded-2xl bg-[#D93848] text-white flex items-center justify-center text-lg">🍒</div>
-            <span className="font-extrabold text-lg">체리피킹</span>
-            <span className="text-xs font-semibold text-[#D93848] bg-[#FFF0F1] px-2 py-0.5 rounded-full">CherryPicking</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setBasketOpen(true)} className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white border border-[#ECE8E1] hover:border-[#D93848] text-sm font-bold">
-              <span>🍒 체리 바구니</span>
-              <span className="px-2 py-0.5 text-xs rounded-full bg-[#D93848] text-white font-extrabold">{bookmarks.length}</span>
-            </button>
-            {user ? (
-  <>
-    <span className="hidden sm:inline text-xs font-semibold text-gray-500">
-      {user.email}
-    </span>
-    <button
-      onClick={() => { setAuthTab('signup'); setAuthOpen(true); }}
-      className="px-4 py-2 rounded-2xl bg-[#2E8B57] text-white text-sm font-bold"
-    >
-      내 맞춤설정
-    </button>
-    <button
-      onClick={async () => {
-        await supabase.auth.signOut();
-        setUser(null);
-        setProfile(null);
-        setBookmarks([]);
-        setOnlyMatched(false);
-      }}
-      className="px-3 py-2 rounded-2xl bg-gray-200/70 text-gray-600 text-xs font-semibold"
-    >
-      로그아웃
-    </button>
-  </>
-) : (
-  <button
-    onClick={() => setShowAuth(true)}
-    className="px-4 py-2 rounded-2xl bg-[#D93848] text-white text-sm font-bold"
-  >
-    로그인 / 회원가입
-  </button>
-)}  
-          </div>
-        </div>
-      </header>
+  <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2">
+    <div onClick={resetAll} className="flex items-center gap-1.5 sm:gap-2 cursor-pointer shrink-0">
+      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl bg-[#D93848] text-white flex items-center justify-center text-base sm:text-lg">🍒</div>
+      <span className="font-extrabold text-base sm:text-lg whitespace-nowrap">체리피킹</span>
+      <span className="hidden sm:inline text-xs font-semibold text-[#D93848] bg-[#FFF0F1] px-2 py-0.5 rounded-full">CherryPicking</span>
+    </div>
+
+    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button
+        onClick={() => setBasketOpen(true)}
+        className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-2xl bg-white border border-[#ECE8E1] hover:border-[#D93848] text-xs sm:text-sm font-bold whitespace-nowrap"
+      >
+        <span>🍒 <span className="hidden sm:inline">체리 </span>바구니</span>
+        <span className="px-1.5 sm:px-2 py-0.5 text-[11px] sm:text-xs rounded-full bg-[#D93848] text-white font-extrabold">
+          {bookmarks.length}
+        </span>
+      </button>
+
+      {user ? (
+        <>
+          <span className="hidden md:inline text-xs font-semibold text-gray-500 max-w-[140px] truncate">
+            {user.email}
+          </span>
+          <button
+            onClick={() => { setAuthTab('signup'); setAuthOpen(true); }}
+            className="px-2.5 sm:px-4 py-2 rounded-2xl bg-[#2E8B57] text-white text-xs sm:text-sm font-bold whitespace-nowrap"
+          >
+            <span className="sm:hidden">설정</span>
+            <span className="hidden sm:inline">내 맞춤설정</span>
+          </button>
+          <button
+            onClick={async () => {
+              await supabase.auth.signOut();
+              setUser(null);
+              setProfile(null);
+              setBookmarks([]);
+              setOnlyMatched(false);
+            }}
+            className="hidden sm:inline-block px-3 py-2 rounded-2xl bg-gray-200/70 text-gray-600 text-xs font-semibold whitespace-nowrap"
+          >
+            로그아웃
+          </button>
+        </>
+      ) : (
+        <button
+          onClick={() => setShowAuth(true)}
+          className="px-3 sm:px-4 py-2 rounded-2xl bg-[#D93848] text-white text-xs sm:text-sm font-bold whitespace-nowrap"
+        >
+          <span className="sm:hidden">로그인</span>
+          <span className="hidden sm:inline">로그인 / 회원가입</span>
+        </button>
+      )}
+    </div>
+  </div>
+</header>
+      <CherryMotionHero /> {/* [삭제 가능] 모션 히어로 */}
+      <CherryPopularSection
+        benefits={validBenefits}
+        onSelect={(item) => setDetail(item)}
+        onViewAll={() => {
+         setCat('전체');
+         document.getElementById('all-benefits')?.scrollIntoView({ behavior: 'smooth' });
+       }}
+     />
+
 
       <main className="max-w-6xl mx-auto px-4 pt-6">
         {!profile ? (
@@ -560,39 +584,134 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
           </section>
         )}
 
-        <section className="bg-white rounded-3xl border border-[#ECE8E1] p-5 sm:p-6 mb-6 space-y-3.5 text-sm">
-          <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="🔍 찾고 싶은 복지, 기업 할인, 편의시설 검색 (예: 월세, 노션, 교통비)" className="w-full px-4 py-3.5 rounded-2xl bg-[#FAF8F5] border border-[#E5E0D8] mb-2" />
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="w-28 font-extrabold text-gray-700">혜택 유형별</span>
-            {CATEGORIES.map((o) => <button key={o.value} onClick={() => setCat(o.value)} className={`px-3.5 py-1.5 rounded-full font-semibold ${cat === o.value ? 'bg-[#1E1E24] text-white' : 'bg-[#FAF8F5] text-gray-600'}`}>{o.label}</button>)}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="w-28 font-extrabold text-gray-700">연령별</span>
-            {AGES.map((o) => <button key={o.value} onClick={() => setAgeRange(o.value)} className={`px-3.5 py-1.5 rounded-full font-semibold ${ageRange === o.value ? 'bg-[#1E1E24] text-white' : 'bg-[#FAF8F5] text-gray-600'}`}>{o.label}</button>)}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="w-28 font-extrabold text-gray-700">소득분위별</span>
-            {INCOMES.map((o) => <button key={o.value} onClick={() => setIncomeRange(o.value)} className={`px-3.5 py-1.5 rounded-full font-semibold ${incomeRange === o.value ? 'bg-[#1E1E24] text-white' : 'bg-[#FAF8F5] text-gray-600'}`}>{o.label}</button>)}
-          </div>
-          <hr className="border-[#F2EFE9]" />
-          {[
-            { title: '지역별', items: REGIONS, sel: selRegions, set: setSelRegions },
-            { title: '신분·상황', items: STATUSES, sel: selStatuses, set: setSelStatuses },
-            { title: '지원 형태', items: SUPPORTS, sel: selSupports, set: setSelSupports },
-          ].map((row) => (
-            <div key={row.title} className="flex flex-wrap items-center gap-1.5">
-              <div className="w-28 flex items-center gap-1">
-                <span className="font-extrabold text-gray-700">{row.title}</span>
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FFF0F1] text-[#D93848]">중복선택</span>
-              </div>
-              <button onClick={() => row.set([])} className={`px-3.5 py-1.5 rounded-full font-semibold border ${row.sel.length === 0 ? 'bg-[#D93848] text-white border-[#D93848]' : 'bg-white text-gray-600 border-gray-200'}`}>전체</button>
-              {row.items.map((v) => {
-                const on = row.sel.includes(v);
-                return <button key={v} onClick={() => toggleArr(row.sel, row.set, v)} className={`px-3.5 py-1.5 rounded-full font-semibold border ${on ? 'bg-[#FFF0F1] text-[#D93848] border-[#D93848]' : 'bg-white text-gray-600 border-gray-200'}`}>{on ? `✓ ${v}` : v}</button>;
-              })}
-            </div>
-          ))}
-        </section>
+        <section
+  id="all-benefits"
+  className="scroll-mt-24 bg-white rounded-3xl border border-[#ECE8E1] p-4 sm:p-6 mb-6 space-y-3 text-sm"
+>
+  {/* 검색창: text-base로 iOS 자동 확대 방지 */}
+  <input
+    type="text"
+    value={query}
+    onChange={(e) => setQuery(e.target.value)}
+    placeholder="🔍 복지, 기업 할인, 편의시설 검색 (예: 월세, 노션, 교통비)"
+    className="w-full px-4 py-3.5 rounded-2xl bg-[#FAF8F5] border border-[#E5E0D8] text-base sm:text-sm focus:outline-none focus:border-[#D93848]"
+  />
+
+  {/* 카테고리 탭: 모바일에서도 항상 노출 + 가로 스크롤 */}
+  <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible">
+    <span className="hidden md:inline-block w-28 font-extrabold text-gray-700 shrink-0">혜택 유형별</span>
+    {CATEGORIES.map((o) => (
+      <button
+        key={o.value}
+        onClick={() => setCat(o.value)}
+        className={`shrink-0 px-3.5 py-1.5 rounded-full font-semibold transition ${
+          cat === o.value ? 'bg-[#1E1E24] text-white' : 'bg-[#FAF8F5] text-gray-600'
+        }`}
+      >
+        {o.label}
+      </button>
+    ))}
+  </div>
+
+  {/* 모바일 전용 필터 열기/접기 토글 버튼 */}
+  <div className="md:hidden pt-1">
+    <button
+      type="button"
+      onClick={() => setFiltersOpen((prev) => !prev)}
+      className="w-full flex items-center justify-between px-4 py-2.5 rounded-2xl bg-[#FAF8F5] border border-[#ECE8E1] text-xs font-extrabold text-gray-700"
+    >
+      <span className="flex items-center gap-1.5">
+        <span>상세 필터</span>
+        {chips.length > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-[#D93848] text-white text-[11px]">
+            {chips.length}개 적용중
+          </span>
+        )}
+      </span>
+      <span>{filtersOpen ? '접기 ▲' : '열기 ▼'}</span>
+    </button>
+  </div>
+
+  {/* 상세 필터 영역: 모바일은 토글, 데스크탑(md:)은 항상 노출 */}
+  <div className={`${filtersOpen ? 'block' : 'hidden'} md:block space-y-3.5 pt-2 md:pt-0`}>
+    <div className="flex flex-col md:flex-row md:items-center gap-1.5">
+      <span className="md:w-28 font-extrabold text-gray-700 text-xs md:text-sm shrink-0">연령별</span>
+      <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible">
+        {AGES.map((o) => (
+          <button
+            key={o.value}
+            onClick={() => setAgeRange(o.value)}
+            className={`shrink-0 px-3.5 py-1.5 rounded-full font-semibold ${
+              ageRange === o.value ? 'bg-[#1E1E24] text-white' : 'bg-[#FAF8F5] text-gray-600'
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+
+    <div className="flex flex-col md:flex-row md:items-center gap-1.5">
+      <span className="md:w-28 font-extrabold text-gray-700 text-xs md:text-sm shrink-0">소득분위별</span>
+      <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible">
+        {INCOMES.map((o) => (
+          <button
+            key={o.value}
+            onClick={() => setIncomeRange(o.value)}
+            className={`shrink-0 px-3.5 py-1.5 rounded-full font-semibold ${
+              incomeRange === o.value ? 'bg-[#1E1E24] text-white' : 'bg-[#FAF8F5] text-gray-600'
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+
+    <hr className="border-[#F2EFE9]" />
+
+    {[
+      { title: '지역별', items: REGIONS, sel: selRegions, set: setSelRegions },
+      { title: '신분·상황', items: STATUSES, sel: selStatuses, set: setSelStatuses },
+      { title: '지원 형태', items: SUPPORTS, sel: selSupports, set: setSelSupports },
+    ].map((row) => (
+      <div key={row.title} className="flex flex-col md:flex-row md:items-center gap-1.5">
+        <div className="md:w-28 flex items-center gap-1 shrink-0">
+          <span className="font-extrabold text-gray-700 text-xs md:text-sm">{row.title}</span>
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FFF0F1] text-[#D93848]">중복선택</span>
+        </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible">
+          <button
+            onClick={() => row.set([])}
+            className={`shrink-0 px-3.5 py-1.5 rounded-full font-semibold border ${
+              row.sel.length === 0
+                ? 'bg-[#D93848] text-white border-[#D93848]'
+                : 'bg-white text-gray-600 border-gray-200'
+            }`}
+          >
+            전체
+          </button>
+          {row.items.map((v) => {
+            const on = row.sel.includes(v);
+            return (
+              <button
+                key={v}
+                onClick={() => toggleArr(row.sel, row.set, v)}
+                className={`shrink-0 px-3.5 py-1.5 rounded-full font-semibold border ${
+                  on
+                    ? 'bg-[#FFF0F1] text-[#D93848] border-[#D93848]'
+                    : 'bg-white text-gray-600 border-gray-200'
+                }`}
+              >
+                {on ? `✓ ${v}` : v}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    ))}
+  </div>
+</section>
 
         <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
           <div className="flex flex-wrap items-center gap-2">
@@ -665,7 +784,11 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
       const saved = bookmarks.some((b) => b.benefit_id === item.id);
       const ok = isEligible(item, profile);
       return (
-        <div key={item.id} onClick={() => setDetail(item)} className="bg-white rounded-3xl border border-[#ECE8E1] hover:border-[#D93848]/50 hover:shadow-lg transition p-6 flex flex-col justify-between cursor-pointer">
+        <div
+  key={item.id}
+  onClick={() => setDetail(item)}
+  className="bg-white rounded-3xl border border-[#ECE8E1] hover:border-[#D93848]/50 hover:shadow-lg transition-all duration-200 ease-out hover:-translate-y-1 active:translate-y-0 p-6 flex flex-col justify-between cursor-pointer"
+>
           <div>
             <div className="flex items-start justify-between gap-2 mb-3">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -772,8 +895,17 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
             )}
             {authTab === 'login' && !user ? (
               <form onSubmit={handleLogin} className="space-y-3 text-sm">
-                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="이메일" className="w-full border rounded-xl px-4 py-3" />
-                <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="비밀번호(6자 이상)" className="w-full border rounded-xl px-4 py-3" />
+                <input type="email" 
+                required 
+                value={email} 
+                onChange={(e) => setEmail(e.target.value)} 
+                placeholder="이메일" 
+                className="w-full border rounded-xl px-4 py-3 text-base sm:text-sm" />
+                <input type="password" 
+                required value={password} 
+                onChange={(e) => setPassword(e.target.value)} 
+                placeholder="비밀번호(6자 이상)" 
+                className="w-full border rounded-xl px-4 py-3 text-base sm:text-sm" />
                 <button type="submit" className="w-full py-3.5 rounded-2xl bg-[#1E1E24] text-white font-bold">로그인하기</button>
               </form>
             ) : (
@@ -784,16 +916,29 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
                     <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="비밀번호(6자 이상)" className="w-full border rounded-xl px-3.5 py-2.5" />
                   </>
                 )}
-                <input type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="닉네임" className="w-full border rounded-xl px-3.5 py-2.5" />
+                <input type="text" 
+                      value={nickname} 
+                       onChange={(e) => setNickname(e.target.value)} 
+                       placeholder="닉네임" 
+                       className="w-full border rounded-xl px-3.5 py-2.5 text-base sm:text-sm" />
                 <div className="grid grid-cols-2 gap-2">
-                  <input type="number" value={birthYear} onChange={(e) => setBirthYear(Number(e.target.value))} placeholder="출생연도" className="border rounded-xl px-3.5 py-2.5" />
-                  <select value={region} onChange={(e) => setRegion(e.target.value)} className="border rounded-xl px-3.5 py-2.5 bg-white">
+                  <input type="number" 
+                         value={birthYear} 
+                         onChange={(e) => setBirthYear(Number(e.target.value))} 
+                         placeholder="출생연도" 
+                         className="border rounded-xl px-3.5 py-2.5 text-base sm:text-sm" />
+                  <select value={region} 
+                          onChange={(e) => setRegion(e.target.value)} 
+                          className="border rounded-xl px-3.5 py-2.5 bg-white text-base sm:text-sm">
                     <option value="서울">서울</option>
                     <option value="경기">경기</option>
                     <option value="전국">그 외 지역</option>
                   </select>
                 </div>
-                <input type="number" min={1} max={10} value={income} onChange={(e) => setIncome(Number(e.target.value))} placeholder="소득분위 (1~10)" className="w-full border rounded-xl px-3.5 py-2.5" />
+                <input type="number" min={1} max={10} 
+                       value={income} onChange={(e) => setIncome(Number(e.target.value))} 
+                       placeholder="소득분위 (1~10)" 
+                       className="w-full border rounded-xl px-3.5 py-2.5 text-base sm:text-sm" />
                 <div className="flex flex-wrap gap-1.5">
                   {STATUSES.map((s) => (
                     <button key={s} type="button" onClick={() => toggleArr(statuses, setStatuses, s)} className={`px-3 py-1.5 rounded-full text-xs font-bold border ${statuses.includes(s) ? 'bg-[#D93848] text-white border-[#D93848]' : 'bg-gray-50 text-gray-600'}`}>{s}</button>

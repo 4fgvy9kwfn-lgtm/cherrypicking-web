@@ -24,3 +24,18 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* ===== [모션 시작: 삭제 가능] 무한 롤링 배너 ===== */
+@keyframes cherry-marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.animate-cherry-marquee {
+  display: flex;
+  width: max-content;
+  animation: cherry-marquee 28s linear infinite;
+}
+.animate-cherry-marquee:hover {
+  animation-play-state: paused; /* 마우스 올리면 멈춤 */
+}
+/* ===== [모션 끝] ===== */
