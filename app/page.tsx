@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import AuthModal from '@/components/AuthModal';
 import CherryMotionHero from '@/components/CherryMotionHero'; // [삭제 가능] 모션 히어로
 import CherryPopularSection from '@/components/CherryPopularSection'; // [삭제 가능] 인기 혜택
+import SideMenu from '@/components/SideMenu';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -31,6 +32,10 @@ interface Benefit {
   bookmark_count?: number;
   is_featured?: boolean;
   view_count?: number;
+  region_score?: number | null;
+  target_badge?: string | null;
+  priority_score?: number | null;
+  deadline?: string | null;
 }
 
 interface BookmarkItem {
@@ -108,6 +113,30 @@ export default function CherryPickingApp() {
   const [showAuth, setShowAuth] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [viewTab, setViewTab] = useState<'recommended' | 'all'>('recommended');
+  const [menuOpen, setMenuOpen] = useState(false);
+
+const ADMIN_EMAIL = 'gunjju2390@gmail';
+const currentEmail = (user?.email ?? userEmail ?? '').trim().toLowerCase();
+const isAdmin = currentEmail === ADMIN_EMAIL.trim().toLowerCase();
+
+const handleHideBenefit = async (e: React.MouseEvent, id: number) => {
+  e.stopPropagation(); // 카드 클릭(상세 모달 열림) 방지
+  if (!confirm('이 혜택을 사이트에서 숨기시겠어요?')) return;
+
+  const { error } = await supabase
+    .from('benefits')
+    .update({ is_active: false, inactive_reason: '관리자 수동 숨김' })
+    .eq('id', id);
+
+  if (error) {
+    alert(`숨기기 실패: ${error.message}`);
+    return;
+  }
+
+  // 새로고침 없이 화면에서 바로 제거
+  setBenefits((prev) => prev.filter((b) => b.id !== id));
+};
 
   useEffect(() => {
   async function loadAllBenefits() {
@@ -348,6 +377,50 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
     return relatedWords.some((word) => normalizedText.includes(word));
   });
 }
+
+//마감 임박 표시 함수//
+function getDeadlineBadge(item: { deadline?: string | null; apply_period?: string | null }) {
+  if (item.deadline) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const target = new Date(item.deadline);
+    target.setHours(0, 0, 0, 0);
+
+    const diffDays = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+
+    if (diffDays < 0) return null; // 이미 지난 건 숨김 처리됨
+    if (diffDays === 0) return { label: '오늘 마감', className: 'bg-red-600 text-white' };
+    if (diffDays <= 3) return { label: `D-${diffDays}`, className: 'bg-red-100 text-red-700' };
+    if (diffDays <= 7) return { label: '이번 주 마감', className: 'bg-orange-100 text-orange-700' };
+    return { label: `D-${diffDays}`, className: 'bg-gray-100 text-gray-600' };
+  }
+
+  if (item.apply_period && item.apply_period.includes('상시')) {
+    return { label: '상시', className: 'bg-emerald-50 text-emerald-700' };
+  }
+
+  return null;
+}
+function getBenefitHighlight(item: {
+  annual_value?: number | null;
+  title?: string | null;
+  description?: string | null;
+}) {
+  const text = `${item.title ?? ''} ${item.description ?? ''}`;
+
+  // 1) "월 최대 20만 원", "50% 할인", "연 30만 원" 같은 핵심 숫자 패턴 자동 추출
+  const match = text.match(
+    /(월\s*최대\s*[\d,.]+\s*만?\s*원|연\s*최대\s*[\d,.]+\s*만?\s*원|최대\s*[\d,.]+\s*만?\s*원|[\d]+%\s*(할인|환급|적립)|월\s*[\d,.]+\s*만?\s*원|연\s*[\d,.]+\s*만?\s*원)/
+  );
+  if (match) return match[0];
+
+  // 2) 패턴이 없으면 기존 annual_value 금액 사용
+  if (item.annual_value && item.annual_value > 0) {
+    return `연 ${(item.annual_value / 10000).toLocaleString()}만 원`;
+  }
+
+  return '조건별 상이';
+}
 // 1) 마감된 혜택 제외 + 제목/URL 중복 제거된 기본 목록
   const validBenefits = useMemo(() => {
   const seenTitles = new Set<string>();
@@ -429,15 +502,32 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
   };
 
   const filtered = useMemo(() => {
-    const list = runFilter();
-    return [...list].sort((a, b) => {
-      if (sortBy === 'popular') {
-        const diff = (b.bookmark_count ?? 0) - (a.bookmark_count ?? 0);
-        return diff !== 0 ? diff : b.id - a.id;
-      }
+  const list = runFilter();
+  return [...list].sort((a, b) => {
+    if (sortBy === 'popular') {
+      // 1순위: 우선 노출 점수(priority_score) 높은 순
+      const scoreDiff = (b.priority_score ?? 0) - (a.priority_score ?? 0);
+      if (scoreDiff !== 0) return scoreDiff;
+
+      // 2순위: 찜 개수(bookmark_count) 많은 순
+      const bookmarkDiff = (b.bookmark_count ?? 0) - (a.bookmark_count ?? 0);
+      if (bookmarkDiff !== 0) return bookmarkDiff;
+
+      // 3순위: 최신 등록(id 큰 순)
       return b.id - a.id;
-    });
-  }, [validBenefits, onlyMatched, profile, query, cat, ageRange, incomeRange, selRegions, selStatuses, selSupports, sortBy]);
+    }
+    return b.id - a.id;
+  });
+}, [validBenefits, onlyMatched, profile, query, cat, ageRange, incomeRange, selRegions, selStatuses, selSupports, sortBy]);
+
+// 탭 분리: 핵심 추천(최대 30개) vs 전체 혜택
+const displayedBenefits = useMemo(() => {
+  return viewTab === 'recommended'
+    ? filtered
+        .filter((item) => item.is_featured || (item.region_score ?? 0) >= 80)
+        .slice(0, 30)
+    : filtered;
+}, [filtered, viewTab]);
 
   // 0건일 때: 어떤 필터 하나만 풀면 결과가 가장 많이 나오는지 자동 계산
   const filterDiagnostics = useMemo(() => {
@@ -534,9 +624,33 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
           <span className="hidden sm:inline">로그인 / 회원가입</span>
         </button>
       )}
+
+      {/* 햄버거 메뉴 버튼 (☰) */}
+      <button
+        onClick={() => setMenuOpen(true)}
+        aria-label="메뉴 열기"
+        className="w-9 h-9 rounded-2xl hover:bg-gray-200/60 flex items-center justify-center transition shrink-0"
+      >
+        <div className="flex flex-col gap-1.5">
+          <span className="block w-5 h-0.5 bg-gray-800 rounded-full" />
+          <span className="block w-5 h-0.5 bg-gray-800 rounded-full" />
+          <span className="block w-5 h-0.5 bg-gray-800 rounded-full" />
+        </div>
+      </button>
     </div>
   </div>
 </header>
+<SideMenu
+  isOpen={menuOpen}
+  onClose={() => setMenuOpen(false)}
+  viewTab={viewTab}
+  onSelectTab={(tab) => {
+    setViewTab(tab);
+    setVisibleCount(24);
+  }}
+  totalCount={filtered.length}
+/>  
+
       <CherryMotionHero /> {/* [삭제 가능] 모션 히어로 */}
       <CherryPopularSection
         benefits={validBenefits}
@@ -779,62 +893,126 @@ function matchesSearchQuery(targetText: string, rawQuery: string): boolean {
     </button>
   </div>
 ) : (
-  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-    {filtered.slice(0, visibleCount).map((item) => {
-      const saved = bookmarks.some((b) => b.benefit_id === item.id);
-      const ok = isEligible(item, profile);
-      return (
-        <div
-  key={item.id}
-  onClick={() => setDetail(item)}
-  className="bg-white rounded-3xl border border-[#ECE8E1] hover:border-[#D93848]/50 hover:shadow-lg transition-all duration-200 ease-out hover:-translate-y-1 active:translate-y-0 p-6 flex flex-col justify-between cursor-pointer"
->
-          <div>
-            <div className="flex items-start justify-between gap-2 mb-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#FFF0F1] text-[#D93848]">{item.category}</span>
-                {item.tag && <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">#{item.tag}</span>}
-                {ok && <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#EBF7F0] text-[#2E8B57]">✓ 내 맞춤</span>}
-              </div>
-              <button onClick={(e) => toggleBookmark(e, item.id)} className={`w-9 h-9 rounded-full flex items-center justify-center text-lg ${saved ? 'bg-[#FFF0F1] text-[#D93848]' : 'bg-[#FAF8F5] text-gray-400'}`}>{saved ? '♥' : '♡'}</button>
-            </div>
-            <p className="text-xs font-semibold text-gray-400 mb-1">{item.provider}</p>
-            <h3 className="font-extrabold text-lg mb-2">{item.title}</h3>
-            <p className="text-sm text-gray-600 mb-4">{item.description}</p>
-          </div>
-          <div>
-            <div className="flex flex-wrap gap-1.5 mb-4">
-              {item.regions.map((r) => <span key={r} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">📍 {r}</span>)}
-              {item.target_statuses.slice(0, 3).map((s) => <span key={s} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">{s}</span>)}
-            </div>
-            <div className="pt-3.5 border-t border-[#F2EFE9] flex items-center justify-between">
-              <span className={`text-sm font-extrabold ${item.annual_value > 0 ? 'text-[#2E8B57]' : 'text-[#6B655E]'}`}>
-                {item.annual_value > 0
-                  ? `연 ${(item.annual_value / 10000).toLocaleString()}만 원`
-                  : '조건별 상이'}
+  <>
+    {/* 핵심 추천 / 전체 혜택 탭 */}
+    <div className="flex gap-2 mb-4">
+      <button
+        onClick={() => {
+          setViewTab('recommended');
+          setVisibleCount(24);
+        }}
+        className={`px-4 py-2 rounded-full text-sm font-semibold transition ${
+          viewTab === 'recommended'
+            ? 'bg-[#D93848] text-white'
+            : 'bg-gray-100 text-gray-600'
+        }`}
+      >
+        핵심 추천
+      </button>
+      <button
+        onClick={() => {
+          setViewTab('all');
+          setVisibleCount(24);
+        }}
+        className={`px-4 py-2 rounded-full text-sm font-semibold transition ${
+          viewTab === 'all'
+            ? 'bg-[#D93848] text-white'
+            : 'bg-gray-100 text-gray-600'
+        }`}
+      >
+        전체 혜택 ({filtered.length})
+      </button>
+    </div>
+
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      {displayedBenefits.slice(0, visibleCount).map((item) => {
+  const saved = bookmarks.some((b) => b.benefit_id === item.id);
+  const ok = isEligible(item, profile);
+  const dday = getDeadlineBadge(item);
+  const highlight = getBenefitHighlight(item);
+
+  return (
+    <div
+      key={item.id}
+      onClick={() => setDetail(item)}
+      className="bg-white rounded-3xl border border-[#ECE8E1] hover:border-[#D93848]/50 hover:shadow-lg transition-all duration-200 ease-out hover:-translate-y-1 active:translate-y-0 p-6 flex flex-col justify-between cursor-pointer"
+    >
+      <div>
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#FFF0F1] text-[#D93848]">{item.category}</span>
+            {dday && (
+              <span className={`text-xs font-extrabold px-2.5 py-1 rounded-full ${dday.className}`}>
+                {dday.label}
               </span>
-              <span className="text-xs font-bold text-[#D93848]">자세히 보기 →</span>
-            </div>
+            )}
+            {item.tag && <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">#{item.tag}</span>}
+            {ok && <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#EBF7F0] text-[#2E8B57]">✓ 내 맞춤</span>}
           </div>
-        </div>
-      );
-    })}
-  </div>
-)}
-        
-        {filtered.length > 24 && (
-          <div className="mt-8 flex justify-center gap-3">
-            {visibleCount < filtered.length && (
+
+          <div className="flex items-center gap-1 shrink-0">
+            {isAdmin && (
               <button
-                onClick={() => setVisibleCount((prev) => prev + 24)}
-                className="rounded-full bg-[#D93848] px-7 py-3.5 font-extrabold text-white shadow-sm hover:bg-[#b82d3b] transition"
+                onClick={(e) => handleHideBenefit(e, item.id)}
+                className="px-2 py-1 rounded-lg bg-gray-100 hover:bg-red-100 text-[11px] font-bold text-gray-500 hover:text-red-600 transition"
               >
-                혜택 더보기 ({Math.min(visibleCount, filtered.length)} / {filtered.length}개)
+                숨기기
               </button>
             )}
+            <button
+              onClick={(e) => toggleBookmark(e, item.id)}
+              className={`w-9 h-9 rounded-full flex items-center justify-center text-lg ${saved ? 'bg-[#FFF0F1] text-[#D93848]' : 'bg-[#FAF8F5] text-gray-400'}`}
+            >
+              {saved ? '♥' : '♡'}
+            </button>
+          </div>
+        </div>
 
-            {visibleCount > 24 && (
-              <button
+        <p className="text-xs font-semibold text-gray-400 mb-1">{item.provider}</p>
+        {item.target_badge && item.target_badge !== '일반 청년' && (
+          <span className="inline-block mb-1.5 px-2 py-0.5 text-xs font-medium rounded-md bg-amber-100 text-amber-800">
+            {item.target_badge}
+          </span>
+        )}
+        <h3 className="font-extrabold text-lg mb-1.5">{item.title}</h3>
+        <p className="text-sm font-extrabold text-[#D93848] mb-2">
+          {highlight}
+        </p>
+        <p className="text-sm text-gray-600 mb-4 line-clamp-2">{item.description}</p>
+      </div>
+
+      <div>
+        <div className="flex flex-wrap gap-1.5 mb-4">
+          {item.regions.map((r) => <span key={r} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">📍 {r}</span>)}
+          {item.target_statuses.slice(0, 3).map((s) => <span key={s} className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FAF8F5] border border-[#ECE8E1]">{s}</span>)}
+        </div>
+        <div className="pt-3.5 border-t border-[#F2EFE9] flex items-center justify-between">
+          <span className={`text-sm font-extrabold ${highlight !== '조건별 상이' ? 'text-[#2E8B57]' : 'text-[#6B655E]'}`}>
+            {highlight}
+          </span>
+          <span className="text-xs font-bold text-[#D93848]">자세히 보기 →</span>
+        </div>
+      </div>
+    </div>
+  );
+})}
+    </div>
+  </>
+)}
+        
+        {displayedBenefits.length > 24 && (
+  <div className="mt-8 flex justify-center gap-3">
+    {visibleCount < displayedBenefits.length && (
+      <button
+        onClick={() => setVisibleCount((prev) => prev + 24)}
+        className="rounded-full bg-[#D93848] px-7 py-3.5 font-extrabold text-white shadow-sm hover:bg-[#b82d3b] transition"
+      >
+        혜택 더보기 ({Math.min(visibleCount, displayedBenefits.length)} / {displayedBenefits.length}개)
+      </button>
+    )}
+
+    {visibleCount > 24 && (
+      <button
                 onClick={() => setVisibleCount((prev) => Math.max(24, prev - 24))}
                 className="rounded-full bg-white border border-[#E5E0D8] px-6 py-3.5 font-extrabold text-gray-700 shadow-sm hover:bg-[#FAF8F5] transition"
               >
