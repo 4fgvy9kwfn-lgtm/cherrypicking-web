@@ -8,6 +8,7 @@ interface BenefitItem {
   description: string;
   tag?: string;
   is_featured?: boolean;
+  is_active?: boolean;
   view_count?: number;
 }
 
@@ -24,7 +25,7 @@ export default function CherryPopularSection<T extends BenefitItem>({
 }: CherryPopularSectionProps<T>) {
   // 1) is_featured가 true인 항목만 최대 6개 추출 (조회수 높은 순 정렬)
   const popularItems = benefits
-    .filter((item) => item.is_featured)
+    .filter((item) => item.is_featured && item.is_active !== false)
     .sort((a, b) => (b.view_count ?? 0) - (a.view_count ?? 0))
     .slice(0, 6);
 

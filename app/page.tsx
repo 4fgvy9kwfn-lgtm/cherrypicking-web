@@ -121,20 +121,27 @@ const currentEmail = (user?.email ?? userEmail ?? '').trim().toLowerCase();
 const isAdmin = currentEmail === ADMIN_EMAIL.trim().toLowerCase();
 
 const handleHideBenefit = async (e: React.MouseEvent, id: number) => {
-  e.stopPropagation(); // 카드 클릭(상세 모달 열림) 방지
+  e.stopPropagation();
   if (!confirm('이 혜택을 사이트에서 숨기시겠어요?')) return;
 
-  const { error } = await supabase
+
+  const { data, error } = await supabase
     .from('benefits')
     .update({ is_active: false, inactive_reason: '관리자 수동 숨김' })
-    .eq('id', id);
+    .eq('id', id)
+    .select('id'); // ← 실제로 수정된 행을 돌려받기
+
 
   if (error) {
     alert(`숨기기 실패: ${error.message}`);
     return;
   }
 
-  // 새로고침 없이 화면에서 바로 제거
+  if (!data || data.length === 0) {
+    alert('DB에 반영되지 않았습니다. (권한 또는 RLS 정책 확인 필요)');
+    return;
+  }
+
   setBenefits((prev) => prev.filter((b) => b.id !== id));
 };
 
